@@ -1,16 +1,5 @@
-import Link from 'next/link'
-import {
-  LayoutDashboard,
-  Upload,
-  DollarSign,
-} from 'lucide-react'
 import { LogoutButton } from '@/components/layout/logout-button'
-
-const navItems = [
-  { href: '/batches', label: 'Batches', icon: LayoutDashboard },
-  { href: '/upload', label: 'Upload', icon: Upload },
-  { href: '/costs', label: 'Costs', icon: DollarSign },
-]
+import { NavLinks } from '@/components/layout/nav-links'
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   return (
@@ -20,18 +9,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           <h1 className="text-sm font-semibold text-gray-400 uppercase tracking-wider">Durjoy</h1>
           <p className="text-xs text-gray-600 mt-1">Ingestion Engine</p>
         </div>
-        <nav className="flex-1 p-4 space-y-1">
-          {navItems.map(({ href, label, icon: Icon }) => (
-            <Link
-              key={href}
-              href={href}
-              className="flex items-center gap-3 px-3 py-2 rounded-md text-sm text-gray-400 hover:text-gray-100 hover:bg-gray-800 transition-colors"
-            >
-              <Icon size={16} />
-              {label}
-            </Link>
-          ))}
-        </nav>
+        <NavLinks />
         <div className="p-4 border-t border-gray-800">
           <LogoutButton />
         </div>
