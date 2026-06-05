@@ -3,8 +3,8 @@ import {
   LayoutDashboard,
   Upload,
   DollarSign,
-  LogOut,
 } from 'lucide-react'
+import { LogoutButton } from '@/components/layout/logout-button'
 
 const navItems = [
   { href: '/batches', label: 'Batches', icon: LayoutDashboard },
@@ -33,15 +33,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           ))}
         </nav>
         <div className="p-4 border-t border-gray-800">
-          <form action="/api/auth/logout" method="POST">
-            <button
-              type="submit"
-              className="flex items-center gap-3 px-3 py-2 rounded-md text-sm text-gray-400 hover:text-red-400 hover:bg-gray-800 transition-colors w-full"
-            >
-              <LogOut size={16} />
-              Logout
-            </button>
-          </form>
+          <LogoutButton />
         </div>
       </aside>
       <main className="flex-1 overflow-auto">
