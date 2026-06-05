@@ -4,7 +4,7 @@ import { uploadFile } from '@/lib/storage'
 import { NextRequest, NextResponse } from 'next/server'
 import { v4 as uuidv4 } from 'uuid'
 
-export const config = { api: { bodyParser: false } }
+export const maxDuration = 60
 
 export async function POST(request: NextRequest) {
   const { user, response } = await requireAuth()
