@@ -63,7 +63,8 @@ async function renderPdfWithPdfjs(
     // Pass canvas as null and supply canvasContext separately (pdfjs-dist >= 4.x API)
     const ctx = canvas.getContext('2d') as unknown as CanvasRenderingContext2D
 
-    await page.render({ canvas: null, canvasContext: ctx, viewport }).promise
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await page.render({ canvasContext: ctx, viewport } as any).promise
 
     const outPath = join(workDir, `page-${String(pageNum).padStart(4, '0')}.jpg`)
     const jpegBuffer = (canvas as unknown as { toBuffer: (mime: string, opts: { quality: number }) => Buffer }).toBuffer(

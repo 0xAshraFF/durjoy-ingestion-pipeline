@@ -1,0 +1,201 @@
+import { runWithFallback } from '@/lib/providers/run-with-fallback'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { v4 as uuidv4 } from 'uuid'
+import type { Layer1Question, ExamTrack, Language } from '@/types'
+
+export interface ExtractLayer1Params {
+  batchId: string
+  pageId: string
+  imageBase64: string
+  imageMimeType: 'image/jpeg' | 'image/png' | 'image/webp'
+  examTrack: ExamTrack
+  setId: string
+  pageNumber: number
+  language?: Language
+}
+
+export interface ExtractLayer1Result {
+  questions: Layer1Question[]
+  rawResponse: string
+  confidence: number
+}
+
+const SYSTEM_PROMPT = `You are a precise OCR and data extraction assistant for Bengali and English admission exam question papers.
+
+RULES (non-negotiable):
+1. Extract ONLY what is printed on the page. Do not add, infer, or correct anything.
+2. Do NOT classify questions by subject or topic.
+3. Do NOT use outside knowledge to judge if answers are correct.
+4. If the printed answer seems wrong, keep it exactly as printed and set possible_source_error=true.
+5. Preserve Bengali text exactly as written (বাংলা).
+6. Extract every MCQ question visible on the page.
+7. If any option text is unclear or missing, set the option to "" and flag needs_review=true.
+8. Set confidence_score between 0.0 and 1.0 based on image quality and text clarity.
+
+OUTPUT: Valid JSON array only. No markdown, no explanation.`
+
+function buildExtractionPrompt(params: ExtractLayer1Params): string {
+  return `Extract all MCQ questions from this exam page image.
+
+Page number: ${params.pageNumber}
+Set ID: ${params.setId}
+Exam track: ${params.examTrack}
+
+For each question, return a JSON object with this exact schema:
+{
+  "question_id": "${params.setId}_q{NNN}",
+  "set_id": "${params.setId}",
+  "exam_track": "${params.examTrack}",
+  "source_type": "pdf",
+  "source_page": ${params.pageNumber},
+  "source_question_number": <number as printed>,
+  "question_number": <sequential number>,
+  "language": "${params.language ?? 'bn'}",
+  "question_text": "<exact text from image>",
+  "options": {
+    "A": "<exact option A text>",
+    "B": "<exact option B text>",
+    "C": "<exact option C text>",
+    "D": "<exact option D text>"
+  },
+  "correct_answer": "<A, B, C, or D — exactly as printed>",
+  "answer_text": "<full text of the correct option>",
+  "explanation": "<explanation if printed, else empty string>",
+  "confidence_score": <0.0-1.0>,
+  "needs_review": <true if any field is uncertain>,
+  "review_reasons": ["<reason1>", "<reason2>"],
+  "possible_source_error": <true if printed answer seems incorrect>,
+  "version": 1
+}
+
+Return a JSON array: [ {...}, {...} ]
+If no questions are found on this page, return []`
+}
+
+export async function extractLayer1(params: ExtractLayer1Params): Promise<ExtractLayer1Result> {
+  const supabase = createAdminClient()
+
+  // Mark page as extracting
+  await supabase.from('source_pages').update({ status: 'extracting' }).eq('id', params.pageId)
+
+  let rawResponse = ''
+  let questions: Layer1Question[] = []
+  let overallConfidence = 0
+
+  try {
+    const { response } = await runWithFallback({
+      task: 'layer1_extraction',
+      batchId: params.batchId,
+      pageId: params.pageId,
+      request: {
+        systemPrompt: SYSTEM_PROMPT,
+        messages: [{ role: 'user', content: buildExtractionPrompt(params) }],
+        images: [{ base64: params.imageBase64, mimeType: params.imageMimeType }],
+        responseFormat: 'json',
+        temperature: 0.05,
+        maxTokens: 8192,
+      },
+    })
+
+    rawResponse = response.content
+
+    // Parse response
+    let parsed: Layer1Question[]
+    try {
+      const cleaned = rawResponse.trim().replace(/^```json\n?/, '').replace(/\n?```$/, '')
+      parsed = JSON.parse(cleaned)
+      if (!Array.isArray(parsed)) parsed = [parsed]
+    } catch {
+      await supabase.from('source_pages').update({
+        status: 'failed',
+        error_message: 'Failed to parse JSON response',
+      }).eq('id', params.pageId)
+
+      return { questions: [], rawResponse, confidence: 0 }
+    }
+
+    // Store each question
+    for (const q of parsed) {
+      const questionDbId = uuidv4()
+
+      // Ensure question_id is unique
+      const questionId = q.question_id || `${params.setId}_q${String(q.question_number ?? 0).padStart(3, '0')}`
+
+      const { error: qError } = await supabase.from('extracted_questions').insert({
+        id: questionDbId,
+        batch_id: params.batchId,
+        page_id: params.pageId,
+        question_id: questionId,
+        set_id: q.set_id,
+        exam_track: q.exam_track,
+        source_type: q.source_type,
+        source_page: q.source_page,
+        source_question_number: q.source_question_number,
+        question_number: q.question_number,
+        language: q.language,
+        question_text: q.question_text,
+        correct_answer: q.correct_answer,
+        answer_text: q.answer_text,
+        explanation: q.explanation,
+        confidence_score: q.confidence_score ?? 0,
+        needs_review: q.needs_review ?? false,
+        review_reasons: q.review_reasons ?? [],
+        possible_source_error: q.possible_source_error ?? false,
+        status: 'pending',
+        version: 1,
+      })
+
+      if (qError) {
+        // Skip duplicate question_id
+        if (qError.code === '23505') continue
+        throw new Error(`Failed to insert question: ${qError.message}`)
+      }
+
+      // Store options
+      const options = q.options ?? {}
+      for (const [key, text] of Object.entries(options)) {
+        await supabase.from('question_options').insert({
+          question_id: questionDbId,
+          option_key: key,
+          option_text: String(text),
+        }).then(() => {})
+      }
+
+      questions.push(q)
+    }
+
+    overallConfidence = questions.length
+      ? questions.reduce((sum, q) => sum + (q.confidence_score ?? 0), 0) / questions.length
+      : 0
+
+    // Update source_page status
+    await supabase.from('source_pages').update({
+      status: 'done',
+      question_count: questions.length,
+    }).eq('id', params.pageId)
+
+    // Update batch question counts
+    const currentBatch = await supabase
+      .from('ingestion_batches')
+      .select('total_questions, processed_pages')
+      .eq('id', params.batchId)
+      .single()
+
+    if (currentBatch.data) {
+      await supabase.from('ingestion_batches').update({
+        total_questions: currentBatch.data.total_questions + questions.length,
+        processed_pages: currentBatch.data.processed_pages + 1,
+      }).eq('id', params.batchId)
+    }
+
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err)
+    await supabase.from('source_pages').update({
+      status: 'failed',
+      error_message: msg,
+    }).eq('id', params.pageId)
+    throw err
+  }
+
+  return { questions, rawResponse, confidence: overallConfidence }
+}
