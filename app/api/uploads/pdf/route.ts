@@ -32,7 +32,14 @@ export async function POST(request: NextRequest) {
   const storagePath = `${batchId}/${filename}`
 
   const buffer = Buffer.from(await file.arrayBuffer())
-  await uploadFile({ path: storagePath, file: buffer, contentType: 'application/pdf' })
+
+  try {
+    await uploadFile({ path: storagePath, file: buffer, contentType: 'application/pdf' })
+  } catch (storageErr) {
+    const msg = storageErr instanceof Error ? storageErr.message : String(storageErr)
+    console.error('[upload] storage error:', msg)
+    return NextResponse.json({ error: `Storage failed: ${msg}` }, { status: 500 })
+  }
 
   const supabase = createAdminClient()
   const { data, error } = await supabase
