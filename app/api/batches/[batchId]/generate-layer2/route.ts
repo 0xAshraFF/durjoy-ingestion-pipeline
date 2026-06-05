@@ -1,0 +1,67 @@
+import { requireAuth } from '@/lib/auth/get-user'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { classifyLayer2 } from '@/lib/pipeline/layer2-classifier'
+import { NextRequest, NextResponse } from 'next/server'
+
+export async function POST(
+  _req: NextRequest,
+  { params }: { params: Promise<{ batchId: string }> }
+) {
+  const { user, response } = await requireAuth()
+  if (response || !user) return response!
+
+  const { batchId } = await params
+  const supabase = createAdminClient()
+
+  const { data: batchData } = await supabase
+    .from('ingestion_batches')
+    .select('exam_track')
+    .eq('id', batchId)
+    .single()
+
+  // Get approved questions without enrichment
+  const { data: questions, error } = await supabase
+    .from('extracted_questions')
+    .select('*, question_options(*)')
+    .eq('batch_id', batchId)
+    .in('status', ['approved', 'pending'])
+    .is('question_enrichments', null)
+    .order('question_number', { ascending: true })
+
+  if (error) return NextResponse.json({ error: error.message }, { status: 500 })
+  if (!questions?.length) return NextResponse.json({ error: 'No questions ready for Layer 2' }, { status: 404 })
+
+  const results = []
+  let success = 0, failed = 0
+
+  for (const q of questions) {
+    const opts: Record<string, string> = {}
+    for (const opt of (q.question_options ?? [])) {
+      opts[opt.option_key] = opt.option_text ?? ''
+    }
+
+    const enrichment = await classifyLayer2({
+      batchId,
+      questionDbId: q.id,
+      questionId: q.question_id,
+      questionText: q.question_text ?? '',
+      options: opts,
+      correctAnswer: q.correct_answer ?? '',
+      answerText: q.answer_text ?? '',
+      explanation: q.explanation ?? '',
+      examTrack: batchData?.exam_track ?? 'medical',
+    })
+
+    if (enrichment) {
+      success++
+      results.push({ question_id: q.question_id, status: 'classified', subject: enrichment.subject })
+    } else {
+      failed++
+      results.push({ question_id: q.question_id, status: 'failed' })
+    }
+  }
+
+  await supabase.from('ingestion_batches').update({ status: 'done' }).eq('id', batchId)
+
+  return NextResponse.json({ success: true, classified: success, failed, results })
+}
