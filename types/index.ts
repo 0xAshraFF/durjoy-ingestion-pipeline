@@ -14,6 +14,16 @@ export type AIRunStatus = 'pending' | 'success' | 'failed' | 'retried'
 export type ExportType = 'layer1' | 'layer2' | 'concepts' | 'full'
 export type Language = 'bn' | 'en'
 
+export interface AIModelSelection {
+  provider: Extract<AIProvider, 'gemini' | 'openai' | 'deepseek'>
+  model: string
+}
+
+export interface AIModelConfig {
+  layer1_extraction: AIModelSelection
+  layer2_classification: AIModelSelection
+}
+
 // ─── Layer 1 JSON (canonical export schema) ───────────────────────────────────
 
 export interface Layer1Question {
@@ -21,6 +31,7 @@ export interface Layer1Question {
   set_id: string
   exam_track: ExamTrack
   source_type: 'pdf' | 'image'
+  exam_session?: string
   source_page: number
   source_question_number: number
   question_number: number
@@ -95,6 +106,7 @@ export interface IngestionBatch {
   exam_track: ExamTrack
   mode: BatchMode
   status: BatchStatus
+  ai_model_config: AIModelConfig | null
   total_pages: number
   processed_pages: number
   total_questions: number
@@ -148,6 +160,7 @@ export interface ExtractedQuestion {
   set_id: string | null
   exam_track: string | null
   source_type: string
+  exam_session: string | null
   source_page: number | null
   source_question_number: number | null
   question_number: number | null
@@ -289,6 +302,7 @@ export interface CreateBatchRequest {
   name: string
   exam_track: ExamTrack
   mode: BatchMode
+  ai_model_config?: AIModelConfig
 }
 
 export interface BatchWithStats extends IngestionBatch {

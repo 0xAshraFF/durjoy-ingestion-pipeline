@@ -1,19 +1,38 @@
 import { GeminiProvider } from './gemini'
 import { OpenAIProvider } from './openai'
 import { DeepSeekProvider } from './deepseek'
-import type { AIProvider, ProviderRequest, ProviderResponse } from './types'
+import type { AIProvider } from './types'
 import type { AITask } from '@/types'
+import type { AIModelSelection } from './model-catalog'
 
 export type { AIProvider, ProviderRequest, ProviderResponse, ProviderCostConfig } from './types'
+export type { AIModelConfig, AIModelSelection, ConfigurableAITask } from './model-catalog'
+export {
+  DEFAULT_AI_MODEL_CONFIG,
+  MODEL_OPTIONS,
+  isAllowedModelSelection,
+  normalizeAIModelConfig,
+} from './model-catalog'
+
+export function createProvider(selection: AIModelSelection): AIProvider {
+  switch (selection.provider) {
+    case 'gemini':
+      return new GeminiProvider(selection.model)
+    case 'openai':
+      return new OpenAIProvider(selection.model)
+    case 'deepseek':
+      return new DeepSeekProvider(selection.model)
+  }
+}
 
 export function getProvider(task: AITask): AIProvider {
   switch (task) {
     case 'layer1_extraction':
-      return new GeminiProvider('gemini-2.0-flash')
+      return new GeminiProvider('gemini-3-pro-preview')
     case 'qa':
       return new GeminiProvider('gemini-2.0-flash')
     case 'layer2_classification':
-      return new DeepSeekProvider('deepseek-chat')
+      return new DeepSeekProvider('deepseek-v4-pro')
     case 'concept_extraction':
       return new GeminiProvider('gemini-2.0-flash')
     default:
@@ -27,7 +46,7 @@ export function getFallbackProvider(task: AITask, failedProvider: string): AIPro
     if (failedProvider === 'gemini-pro') return new OpenAIProvider('gpt-4o')
   }
   if (task === 'qa') {
-    if (failedProvider === 'gemini') return new DeepSeekProvider('deepseek-chat')
+    if (failedProvider === 'gemini') return new DeepSeekProvider('deepseek-v4-flash')
   }
   if (task === 'layer2_classification') {
     if (failedProvider === 'deepseek') return new GeminiProvider('gemini-2.0-flash')

@@ -15,6 +15,7 @@ export async function GET(
   const pageSize = parseInt(searchParams.get('pageSize') ?? '50')
   const status = searchParams.get('status')
   const needsReview = searchParams.get('needs_review')
+  const grouped = searchParams.get('grouped') === 'true'
 
   const supabase = createAdminClient()
   const from = (page - 1) * pageSize
@@ -24,8 +25,12 @@ export async function GET(
     .from('extracted_questions')
     .select('*, question_options(*)', { count: 'exact' })
     .eq('batch_id', batchId)
+    .order('exam_session', { ascending: true, nullsFirst: false })
     .order('question_number', { ascending: true })
-    .range(from, to)
+
+  if (!grouped) {
+    query = query.range(from, to)
+  }
 
   if (status) query = query.eq('status', status)
   if (needsReview === 'true') query = query.eq('needs_review', true)

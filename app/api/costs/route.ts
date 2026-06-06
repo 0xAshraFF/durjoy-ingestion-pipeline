@@ -10,7 +10,7 @@ export async function GET() {
 
   const { data, error } = await supabase
     .from('ai_provider_runs')
-    .select('provider, model, task, input_tokens, output_tokens, estimated_cost, latency_ms, status, created_at, batch_id')
+    .select('id, provider, model, task, input_tokens, output_tokens, estimated_cost, latency_ms, status, created_at, batch_id')
     .order('created_at', { ascending: false })
     .limit(1000)
 

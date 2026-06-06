@@ -1,7 +1,8 @@
 import { createAdminClient } from '@/lib/supabase/admin'
-import { getProvider, getFallbackProvider, estimateCost } from './index'
+import { createProvider, getProvider, getFallbackProvider, estimateCost } from './index'
 import type { AITask } from '@/types'
 import type { ProviderRequest, ProviderResponse } from './types'
+import type { AIModelSelection } from './model-catalog'
 
 interface RunOptions {
   task: AITask
@@ -10,6 +11,7 @@ interface RunOptions {
   pageId?: string
   questionId?: string
   maxRetries?: number
+  modelSelection?: AIModelSelection
 }
 
 interface RunResult {
@@ -18,10 +20,10 @@ interface RunResult {
 }
 
 export async function runWithFallback(options: RunOptions): Promise<RunResult> {
-  const { task, request, batchId, pageId, questionId, maxRetries = 2 } = options
+  const { task, request, batchId, pageId, questionId, maxRetries = 2, modelSelection } = options
   const supabase = createAdminClient()
 
-  let provider = getProvider(task)
+  let provider = modelSelection ? createProvider(modelSelection) : getProvider(task)
   let lastError: Error | null = null
   let retryCount = 0
 
@@ -76,6 +78,10 @@ export async function runWithFallback(options: RunOptions): Promise<RunResult> {
         // exponential backoff: 1s, 2s, 4s
         await new Promise(r => setTimeout(r, Math.pow(2, retryCount - 1) * 1000))
         continue
+      }
+
+      if (modelSelection) {
+        throw new Error(`Selected provider failed for task ${task}: ${lastError.message}`)
       }
 
       const fallback = getFallbackProvider(task, provider.name)

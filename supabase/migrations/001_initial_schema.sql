@@ -15,6 +15,7 @@ CREATE TABLE ingestion_batches (
   exam_track TEXT NOT NULL,  -- 'medical', 'engineering', 'varsity'
   mode TEXT NOT NULL CHECK (mode IN ('mcq', 'concept')),
   status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','splitting','extracting','qa','layer2','done','failed')),
+  ai_model_config JSONB DEFAULT '{"layer1_extraction":{"provider":"gemini","model":"gemini-3-pro-preview"},"layer2_classification":{"provider":"deepseek","model":"deepseek-v4-pro"}}'::jsonb,
   total_pages INTEGER DEFAULT 0,
   processed_pages INTEGER DEFAULT 0,
   total_questions INTEGER DEFAULT 0,
@@ -68,6 +69,7 @@ CREATE TABLE extracted_questions (
   set_id TEXT,
   exam_track TEXT,
   source_type TEXT DEFAULT 'pdf',
+  exam_session TEXT,
   source_page INTEGER,
   source_question_number INTEGER,
   question_number INTEGER,
@@ -237,6 +239,7 @@ CREATE INDEX idx_ingestion_batches_status ON ingestion_batches(status);
 CREATE INDEX idx_extracted_questions_batch_id ON extracted_questions(batch_id);
 CREATE INDEX idx_extracted_questions_status ON extracted_questions(status);
 CREATE INDEX idx_extracted_questions_needs_review ON extracted_questions(needs_review);
+CREATE INDEX idx_extracted_questions_exam_session ON extracted_questions(batch_id, exam_session);
 CREATE INDEX idx_qa_issues_batch_id ON qa_issues(batch_id);
 CREATE INDEX idx_qa_issues_resolved ON qa_issues(resolved);
 CREATE INDEX idx_ai_provider_runs_batch_id ON ai_provider_runs(batch_id);

@@ -149,8 +149,8 @@ export default function CostsPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {runs.slice(0, 50).map(run => (
-                      <tr key={run.id} className="border-b border-gray-800/50 hover:bg-gray-800/30">
+                    {runs.slice(0, 50).map((run, index) => (
+                      <tr key={run.id ?? `${run.created_at}-${run.provider}-${run.model}-${index}`} className="border-b border-gray-800/50 hover:bg-gray-800/30">
                         <td className={`px-4 py-3 text-xs font-medium ${PROVIDER_COLOR[run.provider] ?? 'text-gray-300'}`}>{run.provider}</td>
                         <td className="px-4 py-3 text-xs text-gray-400 font-mono">{run.model}</td>
                         <td className="px-4 py-3 text-xs text-gray-400">{run.task?.replace(/_/g, ' ')}</td>
