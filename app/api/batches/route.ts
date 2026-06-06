@@ -2,6 +2,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { requireAuth } from '@/lib/auth/get-user'
 import { NextRequest, NextResponse } from 'next/server'
 import type { CreateBatchRequest } from '@/types'
+import { normalizeAIModelConfig } from '@/lib/providers'
 
 export async function GET() {
   const { response } = await requireAuth()
@@ -28,9 +29,16 @@ export async function POST(request: NextRequest) {
   }
 
   const supabase = createAdminClient()
+  const aiModelConfig = normalizeAIModelConfig(body.ai_model_config)
   const { data, error } = await supabase
     .from('ingestion_batches')
-    .insert({ name: body.name, exam_track: body.exam_track, mode: body.mode, created_by: user.id })
+    .insert({
+      name: body.name,
+      exam_track: body.exam_track,
+      mode: body.mode,
+      ai_model_config: aiModelConfig,
+      created_by: user.id,
+    })
     .select()
     .single()
 
@@ -41,7 +49,7 @@ export async function POST(request: NextRequest) {
     action: 'batch.created',
     entity_type: 'ingestion_batches',
     entity_id: data.id,
-    new_value: { name: body.name, exam_track: body.exam_track, mode: body.mode },
+    new_value: { name: body.name, exam_track: body.exam_track, mode: body.mode, ai_model_config: aiModelConfig },
   })
 
   return NextResponse.json({ batch: data }, { status: 201 })

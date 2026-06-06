@@ -1,6 +1,7 @@
 import { runWithFallback } from '@/lib/providers/run-with-fallback'
 import { createAdminClient } from '@/lib/supabase/admin'
 import type { Layer2Enrichment } from '@/types'
+import type { AIModelSelection } from '@/lib/providers'
 
 const SYSTEM_PROMPT = `You are an expert educational content classifier for Bangladeshi medical and engineering admission exams.
 
@@ -69,6 +70,7 @@ export async function classifyLayer2(params: {
   answerText: string
   explanation: string
   examTrack: string
+  modelSelection?: AIModelSelection
 }): Promise<Layer2Enrichment | null> {
   const supabase = createAdminClient()
 
@@ -95,6 +97,7 @@ export async function classifyLayer2(params: {
         temperature: 0.1,
         maxTokens: 2048,
       },
+      modelSelection: params.modelSelection,
     })
 
     const cleaned = response.content.trim().replace(/^```json\n?/, '').replace(/\n?```$/, '')

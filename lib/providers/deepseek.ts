@@ -8,13 +8,13 @@ export class DeepSeekProvider implements AIProvider {
 
   private client: OpenAI
 
-  constructor(model = 'deepseek-chat') {
+  constructor(model = 'deepseek-v4-pro') {
     this.model = model
     this.client = new OpenAI({
       apiKey: process.env.DEEPSEEK_API_KEY!,
-      baseURL: 'https://api.deepseek.com/v1',
+      baseURL: 'https://api.deepseek.com',
     })
-    // DeepSeek-V3 pricing
+    // DeepSeek pricing varies by model and cache use; use a conservative estimate for dashboards.
     this.costConfig = { inputCostPer1kTokens: 0.00014, outputCostPer1kTokens: 0.00028 }
   }
 

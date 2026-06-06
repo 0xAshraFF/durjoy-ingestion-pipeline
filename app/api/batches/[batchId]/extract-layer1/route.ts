@@ -2,6 +2,7 @@ import { requireAuth } from '@/lib/auth/get-user'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { extractLayer1 } from '@/lib/pipeline/layer1-extractor'
 import { NextRequest, NextResponse } from 'next/server'
+import { normalizeAIModelConfig } from '@/lib/providers'
 
 export async function POST(
   req: NextRequest,
@@ -21,7 +22,7 @@ export async function POST(
   // Get batch info
   const { data: batchData, error: batchError } = await supabase
     .from('ingestion_batches')
-    .select('exam_track, mode')
+    .select('exam_track, mode, ai_model_config')
     .eq('id', batchId)
     .single()
 
@@ -45,6 +46,8 @@ export async function POST(
 
   const results = []
   let totalExtracted = 0
+  let currentExamSession: string | null = null
+  const aiModelConfig = normalizeAIModelConfig(batchData?.ai_model_config)
 
   for (const page of pages) {
     try {
@@ -72,13 +75,17 @@ export async function POST(
         setId: batchId.split('-')[0] ?? batchId,
         pageNumber: page.page_number,
         language: 'bn',
+        defaultExamSession: currentExamSession,
+        modelSelection: aiModelConfig.layer1_extraction,
       })
 
+      if (result.examSession) currentExamSession = result.examSession
       totalExtracted += result.questions.length
       results.push({
         page_id: page.id,
         page_number: page.page_number,
         status: 'done',
+        exam_session: result.examSession,
         questions_extracted: result.questions.length,
         avg_confidence: result.confidence,
       })

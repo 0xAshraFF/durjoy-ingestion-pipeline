@@ -2,6 +2,7 @@ import { requireAuth } from '@/lib/auth/get-user'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { classifyLayer2 } from '@/lib/pipeline/layer2-classifier'
 import { NextRequest, NextResponse } from 'next/server'
+import { normalizeAIModelConfig } from '@/lib/providers'
 
 export async function POST(
   _req: NextRequest,
@@ -15,9 +16,10 @@ export async function POST(
 
   const { data: batchData } = await supabase
     .from('ingestion_batches')
-    .select('exam_track')
+    .select('exam_track, ai_model_config')
     .eq('id', batchId)
     .single()
+  const aiModelConfig = normalizeAIModelConfig(batchData?.ai_model_config)
 
   // Get approved questions without enrichment
   const { data: questions, error } = await supabase
@@ -50,6 +52,7 @@ export async function POST(
       answerText: q.answer_text ?? '',
       explanation: q.explanation ?? '',
       examTrack: batchData?.exam_track ?? 'medical',
+      modelSelection: aiModelConfig.layer2_classification,
     })
 
     if (enrichment) {

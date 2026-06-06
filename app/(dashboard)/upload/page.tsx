@@ -4,6 +4,23 @@ import { useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { Upload, FileText, X, Loader2 } from 'lucide-react'
 import type { ExamTrack, BatchMode } from '@/types'
+import {
+  DEFAULT_AI_MODEL_CONFIG,
+  MODEL_OPTIONS,
+  type AIModelConfig,
+  type ConfigurableAITask,
+} from '@/lib/providers/model-catalog'
+
+const TASK_LABEL: Record<ConfigurableAITask, string> = {
+  layer1_extraction: 'Layer 1 OCR model',
+  layer2_classification: 'Layer 2 classification model',
+}
+
+const PROVIDER_LABEL: Record<AIModelConfig[ConfigurableAITask]['provider'], string> = {
+  gemini: 'Gemini',
+  openai: 'OpenAI',
+  deepseek: 'DeepSeek',
+}
 
 export default function UploadPage() {
   const router = useRouter()
@@ -12,6 +29,7 @@ export default function UploadPage() {
   const [name, setName] = useState('')
   const [examTrack, setExamTrack] = useState<ExamTrack>('medical')
   const [mode, setMode] = useState<BatchMode>('mcq')
+  const [aiModelConfig, setAiModelConfig] = useState<AIModelConfig>(DEFAULT_AI_MODEL_CONFIG)
   const [file, setFile] = useState<File | null>(null)
   const [dragOver, setDragOver] = useState(false)
   const [step, setStep] = useState<'form' | 'uploading' | 'done'>('form')
@@ -39,7 +57,7 @@ export default function UploadPage() {
       const batchRes = await fetch('/api/batches', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, exam_track: examTrack, mode }),
+        body: JSON.stringify({ name, exam_track: examTrack, mode, ai_model_config: aiModelConfig }),
       })
       const batchData = await batchRes.json()
       if (!batchRes.ok) throw new Error(batchData.error)
@@ -61,6 +79,28 @@ export default function UploadPage() {
       setError(err instanceof Error ? err.message : 'Upload failed')
       setStep('form')
     }
+  }
+
+  function setProvider(task: ConfigurableAITask, provider: AIModelConfig[ConfigurableAITask]['provider']) {
+    const firstModel = MODEL_OPTIONS[task].find(option => option.provider === provider)
+    if (!firstModel) return
+    setAiModelConfig(current => ({
+      ...current,
+      [task]: {
+        provider,
+        model: firstModel.model,
+      },
+    }))
+  }
+
+  function setModel(task: ConfigurableAITask, model: string) {
+    setAiModelConfig(current => ({
+      ...current,
+      [task]: {
+        ...current[task],
+        model,
+      },
+    }))
   }
 
   if (step === 'uploading') {
@@ -127,6 +167,48 @@ export default function UploadPage() {
               <option value="mcq">MCQ</option>
               <option value="concept">Concept / Textbook</option>
             </select>
+          </div>
+        </div>
+
+        <div>
+          <h2 className="text-sm font-medium text-gray-400 mb-3 uppercase tracking-wider">AI models</h2>
+          <div className="space-y-3">
+            {(['layer1_extraction', 'layer2_classification'] as ConfigurableAITask[]).map(task => {
+              const selected = aiModelConfig[task]
+              const providers = Array.from(new Set(MODEL_OPTIONS[task].map(option => option.provider)))
+              const models = MODEL_OPTIONS[task].filter(option => option.provider === selected.provider)
+              const selectedModel = models.find(option => option.model === selected.model)
+
+              return (
+                <div key={task} className="grid grid-cols-1 sm:grid-cols-[180px_1fr] gap-3 p-4 bg-gray-900 border border-gray-800 rounded-xl">
+                  <div>
+                    <label className="block text-sm text-gray-300 mb-1.5">{TASK_LABEL[task]}</label>
+                    <select
+                      value={selected.provider}
+                      onChange={e => setProvider(task, e.target.value as AIModelConfig[ConfigurableAITask]['provider'])}
+                      className="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-md text-sm text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                      {providers.map(provider => (
+                        <option key={provider} value={provider}>{PROVIDER_LABEL[provider]}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-sm text-gray-300 mb-1.5">Model</label>
+                    <select
+                      value={selected.model}
+                      onChange={e => setModel(task, e.target.value)}
+                      className="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-md text-sm text-gray-100 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    >
+                      {models.map(option => (
+                        <option key={option.model} value={option.model}>{option.label}</option>
+                      ))}
+                    </select>
+                    {selectedModel && <p className="text-xs text-gray-500 mt-1.5">{selectedModel.description}</p>}
+                  </div>
+                </div>
+              )
+            })}
           </div>
         </div>
 

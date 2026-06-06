@@ -2,6 +2,7 @@ import { runWithFallback } from '@/lib/providers/run-with-fallback'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { v4 as uuidv4 } from 'uuid'
 import type { Layer1Question, ExamTrack, Language } from '@/types'
+import type { AIModelSelection } from '@/lib/providers'
 
 export interface ExtractLayer1Params {
   batchId: string
@@ -12,12 +13,15 @@ export interface ExtractLayer1Params {
   setId: string
   pageNumber: number
   language?: Language
+  defaultExamSession?: string | null
+  modelSelection?: AIModelSelection
 }
 
 export interface ExtractLayer1Result {
   questions: Layer1Question[]
   rawResponse: string
   confidence: number
+  examSession: string | null
 }
 
 const SYSTEM_PROMPT = `You are a precise OCR and data extraction assistant for Bengali and English admission exam question papers.
@@ -31,8 +35,9 @@ RULES (non-negotiable):
 6. Extract every MCQ question visible on the page.
 7. If any option text is unclear or missing, set the option to "" and flag needs_review=true.
 8. Set confidence_score between 0.0 and 1.0 based on image quality and text clarity.
+9. Detect the full printed exam/session title when visible, for example "Medical Admission test 2023-24".
 
-OUTPUT: Valid JSON array only. No markdown, no explanation.`
+OUTPUT: Valid JSON object only. No markdown, no explanation.`
 
 function buildExtractionPrompt(params: ExtractLayer1Params): string {
   return `Extract all MCQ questions from this exam page image.
@@ -40,6 +45,7 @@ function buildExtractionPrompt(params: ExtractLayer1Params): string {
 Page number: ${params.pageNumber}
 Set ID: ${params.setId}
 Exam track: ${params.examTrack}
+Current session from previous pages: ${params.defaultExamSession ?? ''}
 
 For each question, return a JSON object with this exact schema:
 {
@@ -47,6 +53,7 @@ For each question, return a JSON object with this exact schema:
   "set_id": "${params.setId}",
   "exam_track": "${params.examTrack}",
   "source_type": "pdf",
+  "exam_session": "<full printed exam/session title if visible on this page, otherwise use the current session above, otherwise empty string>",
   "source_page": ${params.pageNumber},
   "source_question_number": <number as printed>,
   "question_number": <sequential number>,
@@ -68,8 +75,27 @@ For each question, return a JSON object with this exact schema:
   "version": 1
 }
 
-Return a JSON array: [ {...}, {...} ]
-If no questions are found on this page, return []`
+Return a JSON object: { "questions": [ {...}, {...} ] }
+If no questions are found on this page, return { "questions": [] }`
+}
+
+function cleanExamSession(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const cleaned = value.replace(/\s+/g, ' ').trim()
+  return cleaned.length > 0 ? cleaned : null
+}
+
+function slugify(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+}
+
+function buildQuestionId(setId: string, examSession: string | null, questionNumber: number | null | undefined): string {
+  const sessionPart = examSession ? `_${slugify(examSession)}` : ''
+  const number = String(questionNumber ?? 0).padStart(3, '0')
+  return `${setId}${sessionPart}_q${number}`
 }
 
 export async function extractLayer1(params: ExtractLayer1Params): Promise<ExtractLayer1Result> {
@@ -79,8 +105,9 @@ export async function extractLayer1(params: ExtractLayer1Params): Promise<Extrac
   await supabase.from('source_pages').update({ status: 'extracting' }).eq('id', params.pageId)
 
   let rawResponse = ''
-  let questions: Layer1Question[] = []
+  const questions: Layer1Question[] = []
   let overallConfidence = 0
+  let pageExamSession = cleanExamSession(params.defaultExamSession)
 
   try {
     const { response } = await runWithFallback({
@@ -95,6 +122,7 @@ export async function extractLayer1(params: ExtractLayer1Params): Promise<Extrac
         temperature: 0.05,
         maxTokens: 8192,
       },
+      modelSelection: params.modelSelection,
     })
 
     rawResponse = response.content
@@ -103,32 +131,47 @@ export async function extractLayer1(params: ExtractLayer1Params): Promise<Extrac
     let parsed: Layer1Question[]
     try {
       const cleaned = rawResponse.trim().replace(/^```json\n?/, '').replace(/\n?```$/, '')
-      parsed = JSON.parse(cleaned)
-      if (!Array.isArray(parsed)) parsed = [parsed]
+      const decoded = JSON.parse(cleaned)
+      if (Array.isArray(decoded)) {
+        parsed = decoded
+      } else if (Array.isArray(decoded.questions)) {
+        parsed = decoded.questions
+      } else {
+        parsed = [decoded]
+      }
     } catch {
       await supabase.from('source_pages').update({
         status: 'failed',
         error_message: 'Failed to parse JSON response',
       }).eq('id', params.pageId)
 
-      return { questions: [], rawResponse, confidence: 0 }
+      return { questions: [], rawResponse, confidence: 0, examSession: pageExamSession }
     }
+
+    pageExamSession = parsed
+      .map(q => cleanExamSession(q.exam_session))
+      .find((session): session is string => Boolean(session)) ?? pageExamSession
 
     // Store each question
     for (const q of parsed) {
       const questionDbId = uuidv4()
+      const examSession = cleanExamSession(q.exam_session) ?? pageExamSession
+      const questionNumber = q.source_question_number ?? q.question_number
+      const sessionSlug = examSession ? slugify(examSession) : ''
+      const setId = sessionSlug ? `${params.setId}_${sessionSlug}` : (q.set_id || params.setId)
 
-      // Ensure question_id is unique
-      const questionId = q.question_id || `${params.setId}_q${String(q.question_number ?? 0).padStart(3, '0')}`
+      // Question numbers restart for each paper/session; include the session in the stored ID.
+      const questionId = buildQuestionId(params.setId, examSession, questionNumber)
 
       const { error: qError } = await supabase.from('extracted_questions').insert({
         id: questionDbId,
         batch_id: params.batchId,
         page_id: params.pageId,
         question_id: questionId,
-        set_id: q.set_id,
+        set_id: setId,
         exam_track: q.exam_track,
         source_type: q.source_type,
+        exam_session: examSession,
         source_page: q.source_page,
         source_question_number: q.source_question_number,
         question_number: q.question_number,
@@ -197,5 +240,5 @@ export async function extractLayer1(params: ExtractLayer1Params): Promise<Extrac
     throw err
   }
 
-  return { questions, rawResponse, confidence: overallConfidence }
+  return { questions, rawResponse, confidence: overallConfidence, examSession: pageExamSession }
 }
