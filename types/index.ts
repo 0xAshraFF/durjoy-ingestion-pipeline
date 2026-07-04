@@ -103,6 +103,8 @@ export interface ConceptRecord {
 export interface IngestionBatch {
   id: string
   name: string
+  /** Stable human-meaningful set identifier, e.g. "med_2023_24_set01" (PL-1). */
+  set_id: string | null
   exam_track: ExamTrack
   mode: BatchMode
   status: BatchStatus
@@ -300,6 +302,8 @@ export interface AuditLog {
 
 export interface CreateBatchRequest {
   name: string
+  /** Stable set identifier, e.g. "med_2023_24_set01". Falls back to a slug of name. */
+  set_id?: string
   exam_track: ExamTrack
   mode: BatchMode
   ai_model_config?: AIModelConfig

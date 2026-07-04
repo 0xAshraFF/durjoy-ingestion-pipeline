@@ -27,6 +27,7 @@ export default function UploadPage() {
   const fileInputRef = useRef<HTMLInputElement>(null)
 
   const [name, setName] = useState('')
+  const [setId, setSetId] = useState('')
   const [examTrack, setExamTrack] = useState<ExamTrack>('medical')
   const [mode, setMode] = useState<BatchMode>('mcq')
   const [aiModelConfig, setAiModelConfig] = useState<AIModelConfig>(DEFAULT_AI_MODEL_CONFIG)
@@ -57,7 +58,7 @@ export default function UploadPage() {
       const batchRes = await fetch('/api/batches', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name, exam_track: examTrack, mode, ai_model_config: aiModelConfig }),
+        body: JSON.stringify({ name, set_id: setId.trim() || undefined, exam_track: examTrack, mode, ai_model_config: aiModelConfig }),
       })
       const batchData = await batchRes.json()
       if (!batchRes.ok) throw new Error(batchData.error)
@@ -142,6 +143,22 @@ export default function UploadPage() {
             placeholder="e.g. Medical 2023-24 Set A"
             className="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-md text-sm text-gray-100 placeholder-gray-600 focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
+        </div>
+
+        <div>
+          <label className="block text-sm text-gray-400 mb-1.5">
+            Set ID <span className="text-gray-600">(stable — becomes the question_id prefix)</span>
+          </label>
+          <input
+            value={setId}
+            onChange={e => setSetId(e.target.value)}
+            placeholder="e.g. med_2023_24_set01"
+            className="w-full px-3 py-2 bg-gray-800 border border-gray-700 rounded-md text-sm text-gray-100 placeholder-gray-600 focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+          <p className="mt-1 text-xs text-gray-600">
+            Leave blank to auto-derive from the batch name. Question IDs are built as
+            <code className="mx-1 text-gray-500">{'{set_id}_q001'}</code>.
+          </p>
         </div>
 
         <div className="grid grid-cols-2 gap-4">
