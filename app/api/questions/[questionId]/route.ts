@@ -35,9 +35,22 @@ export async function PATCH(
 
   const { data: old } = await supabase.from('extracted_questions').select('*').eq('id', questionId).single()
 
+  // PL-4: only the human-correctable factual fields may be edited here. Never let
+  // the caller mass-assign identity/lifecycle columns (question_id, batch_id,
+  // status, confidence_score, reviewed_by, …) — approval goes through its own route.
+  const EDITABLE = [
+    'question_text', 'correct_answer', 'answer_text', 'explanation',
+    'language', 'source_question_number', 'question_number',
+    'exam_session', 'possible_source_error',
+  ] as const
+  const patch: Record<string, unknown> = {}
+  for (const key of EDITABLE) {
+    if (Object.prototype.hasOwnProperty.call(body, key)) patch[key] = body[key]
+  }
+
   const { data, error } = await supabase
     .from('extracted_questions')
-    .update({ ...body, version: (old?.version ?? 1) + 1, updated_at: new Date().toISOString() })
+    .update({ ...patch, version: (old?.version ?? 1) + 1, updated_at: new Date().toISOString() })
     .eq('id', questionId)
     .select()
     .single()

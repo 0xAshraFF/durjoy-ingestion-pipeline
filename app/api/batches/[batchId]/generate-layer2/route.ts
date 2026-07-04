@@ -27,16 +27,28 @@ export async function POST(
     .select('*, question_options(*)')
     .eq('batch_id', batchId)
     .in('status', ['approved', 'pending'])
-    .is('question_enrichments', null)
     .order('question_number', { ascending: true })
 
   if (error) return NextResponse.json({ error: error.message }, { status: 500 })
   if (!questions?.length) return NextResponse.json({ error: 'No questions ready for Layer 2' }, { status: 404 })
 
+  // PL-2: skip questions that already have an enrichment. The previous
+  // `.is('question_enrichments', null)` filtered a relationship as if it were a
+  // column (invalid) — fetch the enriched ids and exclude them in code instead.
+  const { data: enrichedRows, error: enrichedError } = await supabase
+    .from('question_enrichments')
+    .select('question_id, extracted_questions!inner(batch_id)')
+    .eq('extracted_questions.batch_id', batchId)
+  if (enrichedError) return NextResponse.json({ error: enrichedError.message }, { status: 500 })
+  const enrichedIds = new Set((enrichedRows ?? []).map(r => r.question_id))
+
+  const pending = questions.filter(q => !enrichedIds.has(q.id))
+  if (!pending.length) return NextResponse.json({ error: 'No questions ready for Layer 2' }, { status: 404 })
+
   const results = []
   let success = 0, failed = 0
 
-  for (const q of questions) {
+  for (const q of pending) {
     const opts: Record<string, string> = {}
     for (const opt of (q.question_options ?? [])) {
       opts[opt.option_key] = opt.option_text ?? ''

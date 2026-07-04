@@ -1,6 +1,6 @@
 import { requireAuth } from '@/lib/auth/get-user'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { extractLayer1 } from '@/lib/pipeline/layer1-extractor'
+import { extractLayer1, slugify } from '@/lib/pipeline/layer1-extractor'
 import { NextRequest, NextResponse } from 'next/server'
 import { normalizeAIModelConfig } from '@/lib/providers'
 
@@ -22,11 +22,16 @@ export async function POST(
   // Get batch info
   const { data: batchData, error: batchError } = await supabase
     .from('ingestion_batches')
-    .select('exam_track, mode, ai_model_config')
+    .select('exam_track, mode, ai_model_config, set_id, name')
     .eq('id', batchId)
     .single()
 
   if (batchError) return NextResponse.json({ error: 'Batch not found' }, { status: 404 })
+
+  // PL-1: build stable set_id/question_id from the operator's set_id (or a slug of
+  // the batch name) — NEVER from the batch UUID.
+  const explicitSetId = (batchData?.set_id as string | null)?.trim() || null
+  const resolvedSetId = explicitSetId || slugify(batchData?.name ?? batchId)
 
   // Get pending pages
   let query = supabase
@@ -72,7 +77,8 @@ export async function POST(
         imageBase64: base64,
         imageMimeType: 'image/jpeg',
         examTrack: (batchData?.exam_track as 'medical' | 'engineering' | 'varsity') ?? 'medical',
-        setId: batchId.split('-')[0] ?? batchId,
+        setId: resolvedSetId,
+        setIdExplicit: Boolean(explicitSetId),
         pageNumber: page.page_number,
         language: 'bn',
         defaultExamSession: currentExamSession,

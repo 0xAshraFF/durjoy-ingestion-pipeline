@@ -15,6 +15,13 @@ export interface ExtractLayer1Params {
   language?: Language
   defaultExamSession?: string | null
   modelSelection?: AIModelSelection
+  /**
+   * When true, `setId` is an operator-supplied stable identifier (e.g.
+   * "med_2023_24_set01") and question_id is built as `${setId}_q{NNN}` verbatim.
+   * When false (auto mode), the detected exam-session slug is appended to keep
+   * multi-session batches unique. (PL-1)
+   */
+  setIdExplicit?: boolean
 }
 
 export interface ExtractLayer1Result {
@@ -85,15 +92,26 @@ function cleanExamSession(value: unknown): string | null {
   return cleaned.length > 0 ? cleaned : null
 }
 
-function slugify(value: string): string {
+export function slugify(value: string): string {
   return value
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '')
 }
 
-function buildQuestionId(setId: string, examSession: string | null, questionNumber: number | null | undefined): string {
-  const sessionPart = examSession ? `_${slugify(examSession)}` : ''
+/**
+ * Build the canonical question_id (PL-1). With an operator-supplied set_id we emit
+ * exactly `${setId}_q{NNN}` (CLAUDE.md schema: "med_2023_24_set01_q001"). In auto
+ * mode (no explicit set_id) we append the detected exam-session slug so a batch
+ * that spans multiple sessions still yields unique ids.
+ */
+function buildQuestionId(
+  setId: string,
+  examSession: string | null,
+  questionNumber: number | null | undefined,
+  setIdExplicit: boolean,
+): string {
+  const sessionPart = setIdExplicit || !examSession ? '' : `_${slugify(examSession)}`
   const number = String(questionNumber ?? 0).padStart(3, '0')
   return `${setId}${sessionPart}_q${number}`
 }
@@ -153,15 +171,18 @@ export async function extractLayer1(params: ExtractLayer1Params): Promise<Extrac
       .find((session): session is string => Boolean(session)) ?? pageExamSession
 
     // Store each question
+    const setIdExplicit = params.setIdExplicit ?? false
     for (const q of parsed) {
       const questionDbId = uuidv4()
       const examSession = cleanExamSession(q.exam_session) ?? pageExamSession
       const questionNumber = q.source_question_number ?? q.question_number
-      const sessionSlug = examSession ? slugify(examSession) : ''
-      const setId = sessionSlug ? `${params.setId}_${sessionSlug}` : (q.set_id || params.setId)
+      // set_id is derived from the operator's stable id (PL-1) — never the model's
+      // free-text q.set_id. In auto mode the detected session slug disambiguates.
+      const sessionSlug = !setIdExplicit && examSession ? slugify(examSession) : ''
+      const setId = sessionSlug ? `${params.setId}_${sessionSlug}` : params.setId
 
-      // Question numbers restart for each paper/session; include the session in the stored ID.
-      const questionId = buildQuestionId(params.setId, examSession, questionNumber)
+      // Question numbers restart per paper/session; keep the id canonical.
+      const questionId = buildQuestionId(params.setId, examSession, questionNumber, setIdExplicit)
 
       const { error: qError } = await supabase.from('extracted_questions').insert({
         id: questionDbId,

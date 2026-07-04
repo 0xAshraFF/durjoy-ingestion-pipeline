@@ -19,9 +19,17 @@ export async function PATCH(
     .eq('id', enrichmentId)
     .single()
 
-  const updatePayload: Record<string, unknown> = {
-    ...body,
-    updated_at: new Date().toISOString(),
+  // PL-4: whitelist editable classification fields — never mass-assign
+  // question_id / version / reviewed_by from the client body.
+  const EDITABLE = [
+    'subject', 'chapter', 'topic', 'subtopic', 'difficulty',
+    'concept_id', 'concept_name', 'is_calculation', 'is_theory',
+    'has_formula', 'has_diagram', 'bloom_level', 'tags',
+    'exam_relevance', 'status',
+  ] as const
+  const updatePayload: Record<string, unknown> = { updated_at: new Date().toISOString() }
+  for (const key of EDITABLE) {
+    if (Object.prototype.hasOwnProperty.call(body, key)) updatePayload[key] = body[key]
   }
   if (body.status === 'approved') {
     updatePayload.reviewed_by = user.id
